@@ -77,5 +77,8 @@ create policy "bot pictures: add" on storage.objects for insert to authenticated
 alter table public.orders add column if not exists ai_generated_at timestamptz;
 alter table public.orders add column if not exists ai_generated_note text;
 -- what is already past Typing (or made by hand before this) is not the Desk's: only orders reaching Typing from now
+-- a system write (orders_write_guard lets pj.system_write through), this transaction only
+select set_config('pj.system_write', '1', true);
 update public.orders set ai_generated_at = now(), ai_generated_note = 'before the Agent Desk'
 where ai_generated_at is null and status in ('In Production', 'Completed', 'Cancelled');
+select set_config('pj.system_write', '', true);
