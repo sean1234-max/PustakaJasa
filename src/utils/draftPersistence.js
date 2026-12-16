@@ -15,7 +15,7 @@ export const DRAFT_FIELDS = [
   // Order Details
   'category', 'lineValues', 'matrixValues', 'rowsByBlock', 'columnsByBlock', 'plakRows',
   'nextRowId', 'nextPlakRowId', 'nextColumnId', 'visibleBlocksByCategory',
-  'importFilePath', 'importFileName', 'importFiles', 'kertasKerjaFiles', 'formFillIds',
+  'importFilePath', 'importFileName', 'importFiles', 'kertasKerjaFiles', 'formFillIds', 'checkAnswers',
   'step2ImportStatus', 'step2ChoiceAnswers', 'step2UploadedFiles',
   'cart',
 ];

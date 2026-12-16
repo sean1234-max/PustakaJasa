@@ -34,6 +34,7 @@ import {
 import { supabase } from '../lib/supabaseClient';
 import { uploadOrderImportFile, getOrderImportUrl } from '../lib/storageApi';
 import { withImportFile, tagImportFiles, orderImportFields, editedOrderFiles } from '../utils/importFiles';
+import { mergeCaseFields } from '../utils/checkAnswers';
 import { syncUrgentOrderToSheet, highlightUrgentKitDoc } from '../lib/urgentSheetApi';
 import { isUrgentShipment, urgentSheetAction, SHIPMENT_EDITABLE_STATUSES } from '../utils/urgentOrder';
 import { picksSchool } from '../utils/keyin';
@@ -359,7 +360,7 @@ function initialState() {
     kertasKerjaFiles: [],
     // FORM ANUGERAH files the form bot filled, by their form_fills id (0132, formFillTag.js): Add to Cart
     // checks the plaques against the bot's reading of the kertas kerja (kertasKerjaCheck.js)
-    formFillIds: [],
+    formFillIds: [], checkAnswers: [],
     addOnKertasKerja: [],
     // Salesman Edit Order (Sean, 2026-11-07): the New Order flow is open on this submitted order
     // (Step 1 → Step 2 → Cart's Save Changes saves over it) — null for a normal New Order.
@@ -772,7 +773,7 @@ export function AppStateProvider({ children }) {
       sales: '', picName: '', phone: '', ketuaPanitia: '', terms: '', remark: '',
       shipmentDateSelected: null, funcSelected: null,
       logoDataUrl: null, logoFileName: '', logoRemark: '', schoolType: null, stepError: '',
-      importFilePath: null, importFileName: null, importFiles: [], kertasKerjaFiles: [], formFillIds: [],
+      importFilePath: null, importFileName: null, importFiles: [], kertasKerjaFiles: [], formFillIds: [], checkAnswers: [],
       step2ImportStatus: null, step2ChoiceAnswers: {},
       step2UploadedFiles: [],
 
@@ -1270,6 +1271,8 @@ export function AppStateProvider({ children }) {
       logoDataUrl: st.logoDataUrl, logoFileName: st.logoFileName, logoRemark: st.logoRemark, schoolType: st.schoolType,
       ...orderImportFields(st),
       kertasKerjaFiles: st.kertasKerjaFiles || [],
+      // case memory (0135): the bot reading(s) behind it and the salesman's answers at Add to Cart
+      formFillIds: st.formFillIds || [], checkAnswers: st.checkAnswers || [],
       duplicateCheck,
       snapshot, items: st.cart.map((ci) => ({ ...ci })),
       artworkConfirmedAt: artworkConfirmed || artworkManual ? new Date().toISOString() : null,
@@ -1310,7 +1313,7 @@ export function AppStateProvider({ children }) {
       patch({ cartToast: message });
       return null;
     }
-    patch((latest) => ({ lastOrderId: newId, orders: [newOrder, ...latest.orders], cart: [], cartToast: '', step2ImportStatus: null, step2ChoiceAnswers: {}, step2UploadedFiles: [], kertasKerjaFiles: [], formFillIds: [], draftDone: true, draftRestoredToast: '' }));
+    patch((latest) => ({ lastOrderId: newId, orders: [newOrder, ...latest.orders], cart: [], cartToast: '', step2ImportStatus: null, step2ChoiceAnswers: {}, step2UploadedFiles: [], kertasKerjaFiles: [], formFillIds: [], checkAnswers: [], draftDone: true, draftRestoredToast: '' }));
     // crystal changes the teacher made before submitting (Cart → Edit Crystal): onto the order now
     if (st.cart.some((ci) => isCrystalCode(ci.jenisPlak))) saveCrystalDraft(newId).catch((err) => console.error('Order saved, but its crystal changes were not:', err));
     // who confirmed the artwork is stamped by the database (0089) — read it back for the order page
@@ -1343,7 +1346,7 @@ export function AppStateProvider({ children }) {
       logoDataUrl: ord.logoDataUrl || null, logoFileName: ord.logoFileName || '', logoRemark: ord.logoRemark || '', schoolType: ord.schoolType || null,
       // A reorder is a fresh order — no upload behind it unless the teacher
       // imports one now.
-      importFilePath: null, importFileName: null, importFiles: [], kertasKerjaFiles: [], formFillIds: [],
+      importFilePath: null, importFileName: null, importFiles: [], kertasKerjaFiles: [], formFillIds: [], checkAnswers: [],
       stepError: '', editOrderId: null,
 
       category: restored.category || 'TOKOH',
@@ -1383,7 +1386,7 @@ export function AppStateProvider({ children }) {
         shipmentDateSelected: toMalaysiaDay(ord.shipmentDate), funcSelected: toMalaysiaDay(ord.functionDate),
         logoDataUrl: ord.logoDataUrl || null, logoFileName: ord.logoFileName || '', logoRemark: ord.logoRemark || '', schoolType: ord.schoolType || null,
         // only files uploaded during this edit; the order's own stay on it until one of these replaces them
-        importFilePath: null, importFileName: null, importFiles: [], kertasKerjaFiles: ord.kertasKerjaFiles || [], formFillIds: [],
+        importFilePath: null, importFileName: null, importFiles: [], kertasKerjaFiles: ord.kertasKerjaFiles || [], formFillIds: [], checkAnswers: [],
         step2ImportStatus: null, step2ChoiceAnswers: {}, step2UploadedFiles: [], stepError: '',
         category: keys[0] || null,
         lineValues: draft.lineValues, matrixValues: draft.matrixValues, rowsByBlock: draft.rowsByBlock,
@@ -1541,6 +1544,7 @@ export function AppStateProvider({ children }) {
       items, totalAmount,
       priceAdjusted: items.some((it) => it.unitPrice !== standardUnitPrice(it.jenisPlak, st.plakCatalog)),
       kertasKerjaFiles: st.kertasKerjaFiles || [],
+      ...mergeCaseFields(order, st),
       ...(newFiles.length ? { importFilePath: newFiles[0].path, importFileName: newFiles[0].name, importFiles: newFiles } : {}),
       ...(replaced.length ? { previousImportFiles: [...(order.previousImportFiles || []), ...replaced] } : {}),
       ...(order.correctedImportFilePath ? { correctedImportFilePath: null, correctedImportFileName: null, correctedImportUploadedAt: null } : {}),
@@ -1577,7 +1581,7 @@ export function AppStateProvider({ children }) {
     patch((latest) => ({
       orders: latest.orders.map((o) => (o.id === order.id ? (fresh || { ...o, ...fields }) : o)),
       editOrderId: null, cart: [], cartToast: '', importFilePath: null, importFileName: null, importFiles: [],
-      step2ImportStatus: null, step2ChoiceAnswers: {}, step2UploadedFiles: [], kertasKerjaFiles: [], formFillIds: [], draftDone: true,
+      step2ImportStatus: null, step2ChoiceAnswers: {}, step2UploadedFiles: [], kertasKerjaFiles: [], formFillIds: [], checkAnswers: [], draftDone: true,
     }));
     flashToast('updateToast', 'Order updated — Production will see the new version.');
     return { ok: true, id: order.id };

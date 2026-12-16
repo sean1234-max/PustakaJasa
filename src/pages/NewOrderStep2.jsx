@@ -11,6 +11,7 @@ import KertasKerjaUpload from '../components/KertasKerjaUpload';
 import KertasKerjaIssue from '../components/KertasKerjaIssue';
 import { isCrystalCode } from '../utils/exportCsv';
 import { useAppState } from '../state/useAppState';
+import { checkAnswer } from '../utils/checkAnswers';
 import { buildCategoryCartItems } from '../state/categoryCartItems';
 import {
   ACTIVE_CATEGORIES, CUSTOM_MATRIX_LABEL_SUFFIX, filterHiddenPlakCatalog, flattenPlakCatalog, getStockStatus, isDynamicCategoryKey, resolveCategory, nextFreeCategoryKey,
@@ -678,7 +679,11 @@ export default function NewOrderStep2() {
     });
   };
 
-  const resolveIssue = (issue) => setPendingCheck((p) => (p ? { ...p, issues: p.issues.filter((x) => x !== issue) } : p));
+  // An answered question leaves the panel; the answer is kept for the order (checkAnswers.js — case memory, 0135)
+  const resolveIssue = (issue, answer) => {
+    setPendingCheck((p) => (p ? { ...p, issues: p.issues.filter((x) => x !== issue) } : p));
+    patch((st) => ({ checkAnswers: [...(st.checkAnswers || []), checkAnswer(issue, answer)] }));
+  };
   // "Use fix" — replace the first occurrence of `original` in every line
   // that has it. If the text changed since the check, that line is skipped.
   const replaceFirst = (cur, issue) => {
@@ -696,7 +701,7 @@ export default function NewOrderStep2() {
       const next = replaceFirst(String(row?.[t.field] || ''), issue);
       if (next !== null) updaters.onRowField(t.rowsKey, t.rowId, t.field, next);
     });
-    resolveIssue(issue);
+    resolveIssue(issue, 'fix');
   };
   // "This word is correct" — remembered on the block (wordsOk), so it isn't
   // asked again and Production sees it at review.
@@ -705,7 +710,7 @@ export default function NewOrderStep2() {
     const words = (state.lineValues[key] || '').split(',').filter(Boolean);
     const word = issue.original.toUpperCase();
     if (!words.includes(word)) updaters.onLine(key, [...words, word].join(','));
-    resolveIssue(issue);
+    resolveIssue(issue, 'keep');
   };
   // The file's spelling (or the website's fix: MATA PELAJARAN, TAHAP 1 on the later row), everywhere the
   // question's targets have it
@@ -718,7 +723,7 @@ export default function NewOrderStep2() {
       const row = (state.rowsByBlock[t.rowsKey] || []).find((r) => r.id === t.rowId);
       if (row) updaters.onRowField(t.rowsKey, t.rowId, t.field, replacePhrase(row[t.field], from, to));
     });
-    resolveIssue(issue);
+    resolveIssue(issue, 'fix');
   };
   // "The teacher wants it this way" — remembered on each block (::kkOk): not asked again, Production sees it
   const keepKk = (issue) => {
@@ -727,7 +732,7 @@ export default function NewOrderStep2() {
       const answered = kkOkOf(b);
       if (!answered.includes(key)) updaters.onLine(`${b}::kkOk`, [...answered, key].join(','));
     });
-    resolveIssue(issue);
+    resolveIssue(issue, 'keep');
   };
   const proceedFromPanel = () => {
     if (pendingCheck?.issues.length) return;
@@ -989,7 +994,7 @@ export default function NewOrderStep2() {
                     </p>
                     <p className="hint-text" style={{ margin: '2px 0 0' }}>It isn&apos;t in the Reference Sample. To remove it, go Back to editing.</p>
                     <div className="confirm-item-opts">
-                      <button type="button" className="btn btn-secondary" onClick={() => resolveIssue(issue)}>Yes, engrave it</button>
+                      <button type="button" className="btn btn-secondary" onClick={() => resolveIssue(issue, 'engrave')}>Yes, engrave it</button>
                     </div>
                   </>
                 ) : (
