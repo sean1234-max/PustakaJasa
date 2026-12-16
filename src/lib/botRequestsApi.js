@@ -5,7 +5,7 @@ import { supabase } from './supabaseClient';
 
 export async function fetchPendingChanges(orderId) {
   const { data, error } = await supabase.from('bot_requests').select('*')
-    .eq('order_id', orderId).eq('kind', 'change').eq('status', 'pending').order('created_at');
+    .eq('order_id', orderId).in('kind', ['change', 'amend', 'tambahan']).eq('status', 'pending').order('created_at');
   if (error) throw error;
   return data || [];
 }

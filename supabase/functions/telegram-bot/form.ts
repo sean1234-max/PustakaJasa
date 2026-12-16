@@ -17,6 +17,7 @@ import { esc, MAX_FILE_BYTES } from './telegram.ts';
 import { formBot } from './formBot.ts';
 import { formOrderButtons, groupSalesman, handleOrderMessage, orderChatBusy, startFromForm } from './orderChat.ts';
 import { handleGroupReply, relayToProduction } from './relay.ts';
+import { amendWanted, handleAmend } from './amend.ts';
 import { planBatch, waitForQuiet } from './inbox.ts';
 import * as XLSX from 'npm:xlsx@0.18.5';
 import { tr, folded, topLines, langOfProfile, langOfTelegramUser, type Lang } from './i18n.ts';
@@ -127,6 +128,8 @@ export async function handleFormMessage(msg: Msg, aiAllowed: () => Promise<unkno
   if (!got) return;
   await Promise.all(got.statusIds.map((id) => formBot.deleteMessage(msg.chat.id, id)));
   const busy = await orderChatBusy(msg.chat.id, Number(msg.from.id));
+  // "改单 / Tambahan" (amend.ts): the whole batch, a kertas kerja sent with it too
+  if (!busy && await amendWanted(got.msgs)) return handleAmend(got.msgs).catch((err) => replyFailed(msg, err));
   const running: Promise<unknown>[] = [];
   for (const step of planBatch(got.msgs, !busy)) {
     // a text (a list, cancel, an answer) only after everything before it is done: the FORM ANUGERAH it goes with

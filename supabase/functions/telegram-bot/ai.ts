@@ -20,7 +20,7 @@ export const anthropic = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY
 
 type CallOpts = { model?: string; fileName?: string | null };
 
-async function callTool(system: string, content: Anthropic.Beta.BetaContentBlockParam[], tool: { name: string; description: string; schema: Record<string, unknown> }, effort: 'low' | 'medium' | 'high', maxTokens = 16000, { model = MODEL, fileName = null }: CallOpts = {}) {
+export async function callTool(system: string, content: Anthropic.Beta.BetaContentBlockParam[], tool: { name: string; description: string; schema: Record<string, unknown> }, effort: 'low' | 'medium' | 'high', maxTokens = 16000, { model = MODEL, fileName = null }: CallOpts = {}) {
   const res = await anthropic.beta.messages.create({
     model,
     max_tokens: maxTokens,

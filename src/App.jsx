@@ -28,6 +28,7 @@ import ProductionCatalog from './pages/ProductionCatalog';
 import ProductionTeam from './pages/ProductionTeam';
 import ProductionMedalDesigns from './pages/ProductionMedalDesigns';
 import ProductionReviewLog from './pages/ProductionReviewLog';
+import ProductionAgentDesk from './pages/ProductionAgentDesk';
 import StoreAdminDashboard from './pages/StoreAdminDashboard';
 import StoreAdminOrderDetail from './pages/StoreAdminOrderDetail';
 import AdminDashboard from './pages/AdminDashboard';
@@ -81,6 +82,7 @@ function AppRoutes() {
       <Route path="/production/medal-designs" element={<RequireRole role="production"><ProductionMedalDesigns /></RequireRole>} />
       <Route path="/production/team" element={<RequireRole role="production"><ProductionTeam /></RequireRole>} />
       <Route path="/production/review-log" element={<RequireRole role="production"><ProductionReviewLog /></RequireRole>} />
+      <Route path="/production/agent-desk" element={<RequireRole role="production"><ProductionAgentDesk /></RequireRole>} />
 
       <Route path="/store-admin/dashboard" element={<RequireRole role="store_admin"><StoreAdminDashboard /></RequireRole>} />
       <Route path="/store-admin/orders/:id" element={<RequireRole role="store_admin"><StoreAdminOrderDetail /></RequireRole>} />

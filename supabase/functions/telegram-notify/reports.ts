@@ -144,6 +144,26 @@ function taskLines(d: ReportDeps, tasks: Row[], today: string) {
 
 const shipLine = (d: ReportDeps) => (o: Row) => `• ${d.orderLink(o.id)} ${d.esc(o.sekolah)} — ${d.esc(stage(o))}${o.urgent ? ' 🔥' : ''}`;
 
+// The Telegram agent's day (0136 / 0137): questions put to Production, changes asked, AI files the Agent Desk
+// made, pictures drawn — one line, none when it did nothing
+async function agentDay(db: SupabaseClient, day: string) {
+  const on = (q: any, column = 'created_at') => q.gte(column, `${day}T00:00:00+08:00`).lt(column, `${shiftDay(day, 1)}T00:00:00+08:00`);
+  const count = async (q: any) => { const { count: n, error } = await q; if (error) throw error; return n || 0; };
+  const head = { count: 'exact' as const, head: true };
+  const [asks, changes, waiting, files, fileProblems, pictures, pictureFails] = await Promise.all([
+    count(on(db.from('bot_asks').select('id', head).not('session_id', 'is', null), 'asked_at')),
+    count(on(db.from('bot_requests').select('id', head).in('kind', ['amend', 'tambahan']))),
+    count(db.from('bot_requests').select('id', head).in('kind', ['amend', 'tambahan']).eq('status', 'pending')),
+    count(on(db.from('orders').select('id', head).eq('ai_generated_note', 'Agent Desk'), 'ai_generated_at')),
+    count(on(db.from('orders').select('id', head).like('ai_generated_note', '⚠%'), 'ai_generated_at')),
+    count(on(db.from('bot_pictures').select('id', head).eq('status', 'done'))),
+    count(on(db.from('bot_pictures').select('id', head).eq('status', 'failed'))),
+  ]);
+  if (!asks && !changes && !waiting && !files && !fileProblems && !pictures && !pictureFails) return '';
+  return `🤖 Agent 昨天：🙋 问 Production ${asks} · 📝 改单/Tambahan ${changes}${waiting ? `（还没做 ${waiting}）` : ''}`
+    + ` · 🖨 自动 AI file ${files}${fileProblems ? `（⚠ ${fileProblems} 要手动）` : ''} · 🖼 图 ${pictures}${pictureFails ? `（失败 ${pictureFails}）` : ''}`;
+}
+
 async function morningReport(d: ReportDeps, today: string) {
   const yesterday = shiftDay(today, -1);
   const [orders, placed, tasks, credit, perDay, rate] = await Promise.all([openOrders(d.db), countOn(d.db, 'created_at', yesterday), openTasks(d.db), creditEstimate(d.db).catch(() => null), dailySpendUsd(d.db), usdToMyr(d.db)]);
@@ -159,6 +179,7 @@ async function morningReport(d: ReportDeps, today: string) {
     folded([...listLines(d, today0, shipLine(d)), ...(tomorrow0.length ? ['明天：', ...listLines(d, tomorrow0, shipLine(d))] : [])]),
     ...(problems.length ? [`❗ <b>要你回答 ${problems.length} 个</b>`, ...problems.slice(0, 3).map((p) => `• ${p.text(d)}`), folded(problems.slice(3, SHOWN).map((p) => `• ${p.text(d)}`))] : []),
     ...(tasks.length ? [`📝 待办 ${tasks.length} 件`, folded(taskLines(d, tasks, today))] : []),
+    await agentDay(d.db, yesterday).catch((err) => { console.error('agent day failed:', err); return ''; }),
     credit ? `🤖 AI 额度：剩大约 ${money(credit.left, rate)}${creditIsLow(credit) ? ' ❗' : ''}` : `🤖 AI 额度：不知道余额 — 告诉我 Claude Console 的余额（最近每天 ${money(perDay, rate)}）`,
   ].filter(Boolean).join('\n');
   await d.send(text);

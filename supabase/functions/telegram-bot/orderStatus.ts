@@ -18,8 +18,8 @@ export type FoundOrder = {
 export const FOUND_FIELDS = 'id, sekolah, status, reviewed_at, typed_at, shipment_date, function_date, invoice_id, urgent, total_amount, parent_order_id';
 
 const esc = (t: unknown) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const dayOf = (s: string | null) => (s && /^\d{4}-\d\d-\d\d/.test(s) ? s.slice(0, 10) : null);
-const showDate = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+export const dayOf = (s: string | null) => (s && /^\d{4}-\d\d-\d\d/.test(s) ? s.slice(0, 10) : null);
+export const showDate = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 
 // What the salesman typed (Sean, 2026-11-27: "check an order" → the bot asks the invoice number first):
 //   "查单" / "check" / "semak" / "status"   → ask (the bot asks for the invoice number)

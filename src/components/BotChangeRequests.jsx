@@ -70,6 +70,42 @@ function ChangeRequest({ request, order, onDone }) {
   );
 }
 
+// "改单 / Tambahan" from the Telegram agent (amend.ts): the salesman's change as he confirmed it — Production
+// makes it (Edit Order before the invoice, a Tambahan after), then Done
+function AmendRequest({ request, onDone }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const mark = async (status) => {
+    setBusy(true);
+    setMessage('');
+    try { await markBotRequest(request.id, status); onDone(); } catch (err) {
+      console.error('Marking the Telegram change failed:', err);
+      setMessage('Could not save it — please try again.');
+    } finally { setBusy(false); }
+  };
+  const tambahan = request.kind === 'tambahan';
+  return (
+    <div style={{ padding: 'var(--space-3)', border: '1px solid #e0b45c', borderRadius: 6, background: '#fff8e8', marginBottom: 'var(--space-3)' }}>
+      <div style={{ fontWeight: 700 }}>📝 {tambahan ? 'Tambahan' : 'Edit Order'} asked on Telegram{request.requested_by ? ` (${request.requested_by})` : ''}</div>
+      <ul style={{ margin: '4px 0 0', paddingLeft: 20 }}>
+        {(request.changes || []).map((c, i) => <li key={i} style={{ whiteSpace: 'pre-line' }}>{c.to}</li>)}
+      </ul>
+      <p className="hint-text" style={{ margin: '4px 0 0' }}>{tambahan ? 'Invoiced — make it as a Tambahan, then Done.' : 'Not invoiced yet — change it with Edit Order, then Done.'}</p>
+      {request.source_text && (
+        <details style={{ marginTop: 4 }}>
+          <summary className="dim" style={{ cursor: 'pointer', fontSize: 13 }}>What the salesman said</summary>
+          <div className="dim" style={{ fontSize: 13, whiteSpace: 'pre-line' }}>{request.source_text}</div>
+        </details>
+      )}
+      <div style={{ display: 'flex', gap: 'var(--space-2)', marginTop: 'var(--space-2)' }}>
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => mark('done')}>Done</button>
+        <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => mark('dismissed')}>Dismiss</button>
+      </div>
+      {message && <p className="hint-text" style={{ margin: '4px 0 0', color: '#b0392e', fontWeight: 600 }}>{message}</p>}
+    </div>
+  );
+}
+
 export default function BotChangeRequests({ order }) {
   const [requests, setRequests] = useState([]);
   const load = useCallback(() => {
@@ -77,5 +113,7 @@ export default function BotChangeRequests({ order }) {
   }, [order.id]);
   useEffect(() => { load(); }, [load]);
   if (!requests.length) return null;
-  return requests.map((r) => <ChangeRequest key={r.id} request={r} order={order} onDone={load} />);
+  return requests.map((r) => (r.kind === 'change'
+    ? <ChangeRequest key={r.id} request={r} order={order} onDone={load} />
+    : <AmendRequest key={r.id} request={r} onDone={load} />));
 }

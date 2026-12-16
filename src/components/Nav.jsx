@@ -57,6 +57,9 @@ export default function Nav() {
         {state.isProductionManager && (
           <Link to="/production/review-log" aria-current={pathname === '/production/review-log' ? 'page' : undefined}>Review Log</Link>
         )}
+        {state.isProductionManager && (
+          <Link to="/production/agent-desk" aria-current={pathname === '/production/agent-desk' ? 'page' : undefined}>Agent Desk</Link>
+        )}
         {cartLink}
         <button type="button" className="nav-logout" onClick={handleLogout}>Log Out</button>
       </nav>

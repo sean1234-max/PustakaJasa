@@ -57,7 +57,7 @@ export async function handleGroupReply(msg: Msg, aiAllowed: AiAllowed): Promise<
     await say('🤖 Handed back to the bot. / 已交还给 bot。');
     return true;
   }
-  if (notice.kind === 'plak' || notice.kind === 'question') return handleProductionReply(msg, aiAllowed);
+  if (notice.session_id) return handleProductionReply(msg, aiAllowed); // a 🙋 from the order chat
   if (!chatId) return false;
   // a change request's or a relayed message's reply: to him as it is (a file too)
   const sent = msg.text
