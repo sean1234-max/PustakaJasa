@@ -29,8 +29,9 @@ import { tr, langOfProfile } from './i18n.ts';
 import { saleOption, formQty, formPreviewHtml, submitGoogleForm, formValuesText, dueDateProblem, readQty, FORM_ID, type FormValues } from './googleForm.ts';
 import { matchSchool, schoolKey, type SchoolRow } from './schoolMatch.ts';
 import { askNoticeHtml, catalogCode, learnKey, pickLearned, type LearnedRow } from './learned.ts';
+import { drawPictures, samplePictures, SAMPLES_PER_PICTURE } from './pictures.ts';
 // @ts-ignore a plain JS bundle
-import { readOrderForm, buildPlakTree, isCrystalCode, isCustomPlakCode, setCustomTypoWords, flattenPlakCatalog } from './order.bundle.js';
+import { readOrderForm, buildPlakTree, isCrystalCode, isCustomPlakCode, setCustomTypoWords, flattenPlakCatalog, formFillIdOf } from './order.bundle.js';
 
 type Msg = Record<string, any>;
 type Item = { jenisPlak: string; qty: string | number; harga: number; categoryKey: string; categoryLabel?: string };
@@ -82,7 +83,7 @@ async function salesmanOf(telegramUserId: number) {
 }
 
 // Production's own groups (as form.ts): only their people may put an order in for a salesman
-const PRODUCTION_GROUPS = (Deno.env.get('FORM_BOT_GROUP_IDS') ?? Deno.env.get('TELEGRAM_CHAT_ID') ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+export const PRODUCTION_GROUPS = (Deno.env.get('FORM_BOT_GROUP_IDS') ?? Deno.env.get('TELEGRAM_CHAT_ID') ?? '').split(',').map((x) => x.trim()).filter(Boolean);
 
 // Whose order this is (Sean, 2026-11-10): the sender's own salesman account; or — Sean / Production in a
 // salesman's own group — that group's salesman (ReviewAgent's link, else the one linked salesman in it).
@@ -167,10 +168,23 @@ async function medalDesigns() {
 }
 const medalPicture = (name: string) => `${SUPABASE_URL}/storage/v1/object/public/medal-designs/${encodeURIComponent(name)}`;
 
+// The bot's reading of the kertas kerja behind a FORM ANUGERAH it filled (form_fills, 0132), for the website's
+// kertas kerja check (botOrderChecks.js); none for the salesman's own form
+async function fillReadings(fillId: string | null) {
+  if (!fillId) return [];
+  const { data, error } = await db.from('form_fills').select('reading').eq('id', fillId).maybeSingle();
+  if (error) console.error('form_fills lookup failed:', error.message);
+  return data?.reading ? [data.reading] : [];
+}
+
 async function readOrder(s: Row, salesman: { id: string; name: string }) {
   const bytes = await formBot.downloadFile(s.excel!.fileId);
   const [y, m, d] = s.details.functionDate.split('-').map(Number);
-  return readOrderForm(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), {
+  const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  const fillId = (formFillIdOf(buffer) as string | null) || null;
+  if (fillId !== (s.answers._formFill ?? null)) await save(s, { answers: { ...s.answers, _formFill: fillId } });
+  return readOrderForm(buffer, {
+    readings: await fillReadings(fillId), sekolah: s.details.sekolah,
     plakCatalog: await plakCatalog(), medalDesigns: await medalDesigns(), schoolLanguage: s.school?.schoolLanguage || 'SK', salesman,
     details: { picName: s.details.picName, phone: s.details.phone, funcSelected: new Date(y, m - 1, d), remark: s.details.remark || '' },
     // a code swapped for one in stock (the 'stock' question) is applied to the order, not to the file's words
@@ -318,8 +332,12 @@ async function advance(s: Row, salesman: { id: string; name: string }, aiAllowed
       return ask(s, `✏️ ${t('Typo?', '错字？')} <b>${esc(q.word)}</b> → <b>${esc(q.suggestion)}</b>\n${esc(q.text)}`,
         [[btn(s, 'ty:use', `✅ ${q.suggestion}`), btn(s, 'ty:keep', t(`Keep ${q.word}`, `保留 ${q.word}`))]], { kind: 'typo', blockKey: q.blockKey, word: q.word, suggestion: q.suggestion });
     }
+    // what Production answered to this same question before (bot_learned): the option it names first
+    const said = q.kind !== 'design' ? await learnedAnswer(q.text, s.details.sekolah) : null;
+    const saidLine = said ? `\n🙋 ${t(`Last time Production said: <b>${esc(said)}</b>`, `上次 Production 说：<b>${esc(said)}</b>`)}` : '';
     if (q.kind === 'choice') {
-      return ask(s, `❓ ${esc(q.text)}`, [...(q.options || []).map((o) => [btn(s, `q:${o.key}`, o.label)]), [helpBtn(s, t)]], { kind: 'question', id: q.id, text: q.text });
+      const opts = [...(q.options || [])].sort((x, y) => Number(learnKey(y.label) === learnKey(said)) - Number(learnKey(x.label) === learnKey(said)));
+      return ask(s, `❓ ${esc(q.text)}${saidLine}`, [...opts.map((o) => [btn(s, `q:${o.key}`, learnKey(o.label) === learnKey(said) ? `✅ ${o.label}` : o.label)]), [helpBtn(s, t)]], { kind: 'question', id: q.id, text: q.text });
     }
     if (q.kind === 'design') {
       // the design pictures first (as the website's design cards), then one button each
@@ -327,7 +345,7 @@ async function advance(s: Row, salesman: { id: string; name: string }, aiAllowed
       await formBot.sendPhotos(s.chat_id, opts.filter((o) => o.thumb).map((o) => ({ url: medalPicture(o.thumb), caption: o.label })));
       return ask(s, `🏅 ${esc(q.text)}`, opts.map((o, i) => [btn(s, `ds:${i}`, o.label)]), { kind: 'design', id: q.id, options: opts.map((o) => o.key) });
     }
-    return ask(s, `❓ ${esc(q.text)}`, [[btn(s, 'q:ok', q.kind === 'extra' ? t('✅ Yes, engrave', '✅ 要刻') : t('✅ OK', '✅ 好')), btn(s, 'q:stop', t('✋ Stop (website)', '✋ 停（去网站做）'))], [helpBtn(s, t)]], { kind: 'question', id: q.id, text: q.text });
+    return ask(s, `❓ ${esc(q.text)}${saidLine}`, [[btn(s, 'q:ok', q.kind === 'extra' ? t('✅ Yes, engrave', '✅ 要刻') : t('✅ OK', '✅ 好')), btn(s, 'q:stop', t('✋ Stop (website)', '✋ 停（去网站做）'))], [helpBtn(s, t)]], { kind: 'question', id: q.id, text: q.text });
   }
   if (read.problems.length) {
     await save(s, { excel: null });
@@ -374,6 +392,22 @@ async function advance(s: Row, salesman: { id: string; name: string }, aiAllowed
       [btn(s, 'fo:ok', t('✅ Right', '✅ 对'))],
       [btn(s, 'fo:due', t('✏️ Change DUE DATE', '✏️ 改 DUE DATE')), btn(s, 'fo:qty', t('✏️ Change QTY', '✏️ 改 QTY'))],
     ], { kind: 'form' });
+  }
+
+  // the sample (Sean, 2026-12-16): how the plaques will look, drawn by the Agent Desk, once before Submit
+  if (!s.answers._sample) {
+    const pictures = samplePictures(read.items);
+    const wait = pictures.length ? await formBot.ask(s.chat_id, null, t('🖼 Drawing the sample…', '🖼 正在画 sample…')) : null;
+    const links: string[] = [];
+    for (let i = 0; i < pictures.length; i += SAMPLES_PER_PICTURE) {
+      const got = await drawPictures('sample', { title: `${s.details.sekolah} — sample`, pictures: pictures.slice(i, i + SAMPLES_PER_PICTURE) });
+      if (!got) break;
+      links.push(...got);
+    }
+    if (wait) await formBot.deleteMessage(s.chat_id, wait);
+    if (links.length) await formBot.sendPhotos(s.chat_id, links.map((url, i) => ({ url, caption: i ? '' : t('Sample — one plaque per Jenis Plak. Check the words and layout.', 'Sample — 每种 Jenis Plak 一块。请看字和排版。') })));
+    else if (pictures.length) await formBot.ask(s.chat_id, null, t('🖼 No sample picture right now — the Plak Preview is on the order page after Submit.', '🖼 现在画不到 sample — submit 后在订单页的 Plak Preview 看。'));
+    await save(s, { answers: { ...s.answers, _sample: links.length ? 'sent' : 'none' } });
   }
 
   const crystal = read.items.some((it: { jenisPlak: string }) => isCrystalCode(it.jenisPlak));
@@ -448,6 +482,15 @@ async function learnedPlak(raw: string, sekolah: string | null | undefined) {
   return pickLearned((data || []) as LearnedRow[], sekolah, await catalogCodes())?.answer ?? null;
 }
 
+// Production's answer to this question before (kind 'question'), this school's first
+async function learnedAnswer(question: string, sekolah: string | null | undefined) {
+  const { data, error } = await db.from('bot_learned').select('id, question, answer, sekolah, from_production')
+    .eq('kind', 'question').eq('question', learnKey(question)).order('id', { ascending: false }).limit(20);
+  if (error) { console.error('bot_learned lookup failed:', error.message); return null; }
+  const rows = (data || []) as LearnedRow[];
+  return pickLearned(rows, sekolah, rows.map((r) => r.answer))?.answer ?? null;
+}
+
 // A code for a Jenis Plak the catalog can't place goes into the order (the whole cell, as before); one the catalog
 // sells is remembered. `remember` false: the remembered one was taken again.
 async function answerPlak(s: Row, raw: string, typed: string, by: string, fromProduction: boolean, remember = true) {
@@ -468,7 +511,7 @@ async function askProduction(s: Row, salesman: { id: string; name: string }) {
   if (open?.length) return formBot.ask(s.chat_id, p.messageId ?? null, t('Already asked — waiting for Production.', '已经问了 — 在等 Production 回答。'));
   const noticeId = await formBot.ask(group, null, askNoticeHtml({ salesman: salesman.name, sekolah: s.details.sekolah || '', question: String(p.text || question) }));
   if (!noticeId) throw new Error('the notice to the Production group was not sent');
-  const { error } = await db.from('bot_asks').insert({ session_id: s.id, notice_chat_id: Number(group), notice_message_id: noticeId, kind: p.kind, question });
+  const { error } = await db.from('bot_asks').insert({ session_id: s.id, chat_id: s.chat_id, salesman_name: salesman.name, notice_chat_id: Number(group), notice_message_id: noticeId, kind: p.kind, question });
   if (error) throw error;
   return formBot.ask(s.chat_id, p.messageId ?? null, t('🙋 Asked Production — I\'ll pass their answer on. You can still answer yourself.', '🙋 已问 Production — 他们回答后我会转给你。你也可以自己回答。'));
 }
@@ -868,11 +911,13 @@ async function submit(s: Row, salesman: { id: string; name: string }, aiAllowed:
     await upload(path, await formBot.downloadFile(f.fileId), 'application/octet-stream');
     kertasKerja.push({ path, name: f.name.slice(0, 200) });
   }
-  const row = orderRow({
+  const baseRow = orderRow({
     s, salesman, items: read.items, total: read.total, remark: read.remark, datePlaced: showDay(todayMy()),
     excelFile: { path: excelPath, name: s.excel!.name.slice(0, 200), hash }, kertasKerja, snapshot: read.snapshot,
     duplicateCheck: typeof s.answers._dup === 'object' ? s.answers._dup : null,
   });
+  // the case memory (0135): the reading this order came from
+  const row = s.answers._formFill ? { ...baseRow, form_fill_ids: [s.answers._formFill] } : baseRow;
   const stock = read.items
     .map((it: { jenisPlak: string; qty: unknown }) => ({ full_path: it.jenisPlak, qty: Number(it.qty) || 0 }))
     .filter((it: { full_path: string; qty: number }) => it.full_path && it.qty > 0 && !isCustomPlakCode(it.full_path));

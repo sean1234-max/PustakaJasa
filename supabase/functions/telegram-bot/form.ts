@@ -15,7 +15,8 @@
 import { DOMParser, XMLSerializer } from 'npm:@xmldom/xmldom@0.9.12';
 import { esc, MAX_FILE_BYTES } from './telegram.ts';
 import { formBot } from './formBot.ts';
-import { formOrderButtons, groupSalesman, handleOrderMessage, handleProductionReply, orderChatBusy, startFromForm } from './orderChat.ts';
+import { formOrderButtons, groupSalesman, handleOrderMessage, orderChatBusy, startFromForm } from './orderChat.ts';
+import { handleGroupReply, relayToProduction } from './relay.ts';
 import { planBatch, waitForQuiet } from './inbox.ts';
 import * as XLSX from 'npm:xlsx@0.18.5';
 import { tr, folded, topLines, langOfProfile, langOfTelegramUser, type Lang } from './i18n.ts';
@@ -103,6 +104,17 @@ export async function handleFormMessage(msg: Msg, aiAllowed: () => Promise<unkno
   // "查单", an invoice or order number in a private chat (orderStatus.ts) is answered at once, too
   const lookup = msg.chat?.type === 'private' && !hasFile(msg) ? readLookup(text) : null;
   const quickLookup = !!lookup && !('words' in lookup);
+  // Production has his chat (/stop, relay.ts): his message goes to them, the bot stays quiet
+  if (msg.chat?.type === 'private' && msg.from?.id && !LINK_CODE_RE.test(text)) {
+    const { data: link } = await db.from('telegram_links').select('profile_id').eq('telegram_user_id', Number(msg.from.id)).maybeSingle();
+    const { data: who } = link ? await db.from('profiles').select('display_name').eq('id', link.profile_id).maybeSingle() : { data: null };
+    if (await relayToProduction(msg, who?.display_name || nameOfSender(msg))) return;
+  }
+  // a voice message (Sean 2026-12-16: no voice for now)
+  if (msg.voice || msg.audio || msg.video_note) {
+    const t = tr(await replyLang(msg));
+    return formBot.reply(msg.chat.id, msg.message_id, t('🎤 I can\'t listen to voice messages — please type it.', '🎤 我听不了语音 — 请打字。'));
+  }
   if (!msg.from?.id || productionGroup || LINK_CODE_RE.test(text) || LANG_RE.test(text) || quickLookup) return handleForm(msg, aiAllowed);
   // "Reading message…" at once (Sean, 2026-11-26: a quiet bot looks like it didn't get it) — not for a group's
   // own chatter, which the bot doesn't answer
@@ -129,6 +141,7 @@ export async function handleFormMessage(msg: Msg, aiAllowed: () => Promise<unkno
   await Promise.all(running);
 }
 const STEP_HEAD_START_MS = 5000;
+const nameOfSender = (m: Msg) => [m.from?.first_name, m.from?.last_name].filter(Boolean).join(' ') || 'Salesman';
 const hasFile = (m: Msg) => !!(m.document || (Array.isArray(m.photo) && m.photo.length));
 
 async function replyFailed(msg: Msg, err: unknown) {
@@ -153,7 +166,7 @@ export async function handleForm(msg: Msg, aiAllowed: () => Promise<unknown>) {
     if (await handleOrderMessage(msg, aiAllowed)) return;
   }
   // Production answering a salesman's 🙋 (orderChat.ts): their reply to the bot's notice in their group
-  if (inGroup && GROUPS.includes(String(chatId)) && msg.reply_to_message && await handleProductionReply(msg, aiAllowed)) return;
+  if (inGroup && GROUPS.includes(String(chatId)) && msg.reply_to_message && await handleGroupReply(msg, aiAllowed)) return;
   if (inGroup && !file) return; // a group's own chatter
   // the Production group is the review bot's (@PjsbReviewAgent compares files there); this bot is in it
   // only to check who may use it (Sean 2026-11-05: it filled a form for a compare request)

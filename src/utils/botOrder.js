@@ -12,6 +12,7 @@ import { ACTIVE_CATEGORIES, isDynamicCategoryKey, resolveCategory, getStockStatu
 import { buildInitialRowsByBlock, buildInitialColumnsByBlock, buildInitialPlakRows } from '../data/formDefaults';
 import { computeBlocks, noopUpdaters } from './computeBlocks';
 import { sortDesigns, isPickable, designLabel } from './medalDesigns';
+import { websiteCheckIssues, checkQuestion } from './botOrderChecks';
 
 const escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -244,6 +245,19 @@ export function readOrderForm(buffer, ctx) {
     if (answers[id] === 'stop') stop = true;
     else if (!answers[id]) questions.push({ id, kind: 'extra', text: `${x.where}: "${x.text}" — not in the Reference Sample. Engrave it on this plaque?` });
   });
+
+  // The website's Add to Cart questions (botOrderChecks.js): the same plaque twice, a joined word, and — with the
+  // bot's reading of the kertas kerja behind this Excel (ctx.readings) — what differs from it
+  if (!questions.length) {
+    websiteCheckIssues({
+      items, lines, rowsByBlock: st.rowsByBlock, schoolLanguage: st.schoolLanguage, readings: ctx.readings || [],
+      okWords: ctx.okWords || [], known: [ctx.sekolah, st.picName].filter(Boolean),
+    }).forEach((issue) => {
+      const id = questionId('kk', `${issue.blockKeys.join(',')}|${issue.where}:${issue.kind}:${issue.word}>${issue.kk || issue.fixTo || ''}`);
+      if (answers[id] === 'stop') stop = true;
+      else if (!answers[id]) questions.push(checkQuestion(issue, id, zh));
+    });
+  }
 
   // Cart's own checks: OTHER with no name / price, more than the stock allows
   items.filter((it) => otherPlakIncomplete(it.jenisPlak, it.unitPrice)).forEach((it) => {

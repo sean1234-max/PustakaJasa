@@ -7,6 +7,8 @@ export { readOrderForm, questionId } from '../../src/utils/botOrder.js';
 export { buildPlakTree } from '../../src/utils/plakTree.js';
 export { standardUnitPrice, isCustomPlakCode, flattenPlakCatalog } from '../../src/data/catalog.js';
 export { isCrystalCode } from '../../src/utils/exportCsv.js';
+// the bot's reading behind a FORM ANUGERAH it filled (orderChat.ts: the kertas kerja check)
+export { formFillIdOf } from '../../src/utils/formFillTag.js';
 // Production's own typo words (custom_typo_words), added to the word list as the website does
 export { setCustomTypoWords } from '../../src/utils/typoCheck.js';
 // ReviewAgent's red-line check (autoReview.ts): the website AI Review's own program rules

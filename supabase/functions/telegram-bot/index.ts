@@ -267,6 +267,12 @@ async function handleAssistant(msg: Msg) {
   return say(assistantHtml(reply));
 }
 
+// While the bots are paused: is this update from one of the Production group's admins (Sean)?
+async function isTester(update: Msg | null) {
+  const from = update?.message?.from?.id ?? update?.callback_query?.from?.id;
+  return !!from && !!CHAT_ID && (await bot.adminIds(CHAT_ID)).includes(Number(from));
+}
+
 // ?job=review — telegram-notify's 3-minute run asks ReviewAgent to review the next order (autoReview.ts).
 // Only that function knows the secret key it sends.
 const JOB_KEY = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}')['default'] ?? '';
@@ -279,10 +285,12 @@ Deno.serve(async (req) => {
     const limit = Math.min(Number(url.searchParams.get('limit')) || DEFAULT_CASES, MAX_CASES);
     return Response.json(await runExam(db, limit));
   }
-  // Sean 2026-12-16: every bot paused (messages are dropped, 200 so Telegram doesn't resend);
-  // delete the BOTS_PAUSED secret and turn the telegram-notify cron job back on to resume
-  if (Deno.env.get('BOTS_PAUSED') === '1') return new Response('paused', { status: 200 });
+  // Sean 2026-12-16: every bot paused (messages are dropped, 200 so Telegram doesn't resend) — except for the
+  // Production group's admins (Sean), to try the agent; delete the BOTS_PAUSED secret and turn the
+  // telegram-notify cron job back on to resume
+  const paused = Deno.env.get('BOTS_PAUSED') === '1';
   const job = url.searchParams.get('job');
+  if (paused && job) return new Response('paused', { status: 200 });
   if (job === 'review' || job === 'approvals') {
     if (!JOB_KEY || req.headers.get('x-job-key') !== JOB_KEY) return new Response('forbidden', { status: 403 });
     // Sean 2026-11-11: auto review off to save AI cost (nobody read its questions); delete the secret to turn it back on
@@ -303,6 +311,7 @@ Deno.serve(async (req) => {
   }
   if (req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== await which.webhookSecret()) return new Response('forbidden', { status: 403 });
   const update = await req.json().catch(() => null);
+  if (paused && !(await isTester(update))) return new Response('paused', { status: 200 });
   // the review bot's buttons: a salesman's answers to a review (autoReview.ts)
   if (kind === 'review' && update?.callback_query) {
     // ✅ Approve / CONFIRM / Google Form under an approval reminder (approve.ts), else a review's answer

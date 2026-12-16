@@ -113,6 +113,22 @@ export function telegramBot(token: string, opts: { onMigrate?: (oldId: number, n
     if (!res.ok) console.error(`Telegram ${method} failed:`, res.status, (await res.text()).slice(0, 300));
   }
 
+  // A message (text or file) sent again as the bot's own, into another chat; `captionHtml` replaces a file's caption.
+  // Returns the new message's id.
+  async function copyMessage(toChat: number | string, fromChat: number | string, messageId: number, captionHtml?: string, replyTo?: number): Promise<number | null> {
+    const res = await fetch(`${api}/copyMessage`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: toChat, from_chat_id: fromChat, message_id: messageId,
+        ...(captionHtml !== undefined ? { caption: captionHtml.slice(0, 1000), parse_mode: 'HTML' } : {}),
+        ...(replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}),
+      }),
+    });
+    const body = await res.json().catch(() => null);
+    if (!body?.ok) { console.error('Telegram copyMessage failed:', res.status, JSON.stringify(body).slice(0, 300)); return null; }
+    return body.result.message_id as number;
+  }
+
   // Telegram keeps a webhook's old settings when its URL is the same ("Webhook is already set") — buttons never
   // arrived (Sean, 2026-11-10) — so the old one is removed first and set again with today's settings
   async function setWebhook(url: string) {
@@ -152,5 +168,5 @@ export function telegramBot(token: string, opts: { onMigrate?: (oldId: number, n
     return res.ok ? (res.result as { user: { id: number; is_bot: boolean } }[]).filter((m) => !m.user.is_bot).map((m) => m.user.id) : [];
   }
 
-  return { webhookSecret, reply, ask, answerButton, editText, deleteMessage, dropButtons, sendDocument, sendPhotos, setWebhook, downloadFile, inAnyGroup, adminIds };
+  return { webhookSecret, reply, ask, answerButton, editText, deleteMessage, dropButtons, sendDocument, sendPhotos, copyMessage, setWebhook, downloadFile, inAnyGroup, adminIds };
 }
