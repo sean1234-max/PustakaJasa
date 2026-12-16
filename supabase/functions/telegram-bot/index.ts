@@ -22,7 +22,7 @@
 // The form bot (form.ts, TELEGRAM_FORM_BOT_TOKEN, ?bot=form) serves the salesmen in private chats.
 
 import { db, SUPABASE_URL } from './db.ts';
-import { esc, telegramBot, MAX_FILE_BYTES } from './telegram.ts';
+import { esc, echo, telegramBot, MAX_FILE_BYTES } from './telegram.ts';
 import { fillForm, formBot, handleFormMessage } from './form.ts';
 import { handleOrderButton } from './orderChat.ts';
 import { handleAmendButton } from './amend.ts';
@@ -291,7 +291,12 @@ Deno.serve(async (req) => {
   // telegram-notify cron job back on to resume
   const paused = Deno.env.get('BOTS_PAUSED') === '1';
   const job = url.searchParams.get('job');
-  if (paused && job) return new Response('paused', { status: 200 });
+  // ?job=simulate&bot=form (Sean 2026-12-17: "你帮我测试"): an update as if Telegram sent it, from a tester only
+  // (Production group admin); what the bot sends goes to the real chat and to the logs (telegram.ts echo)
+  const simulate = job === 'simulate' && url.searchParams.get('bot') === 'form';
+  if (simulate && (!JOB_KEY || req.headers.get('x-job-key') !== JOB_KEY)) return new Response('forbidden', { status: 403 });
+  if (simulate) echo.on = true;
+  if (paused && job && !simulate) return new Response('paused', { status: 200 });
   if (job === 'review' || job === 'approvals') {
     if (!JOB_KEY || req.headers.get('x-job-key') !== JOB_KEY) return new Response('forbidden', { status: 403 });
     // Sean 2026-11-11: auto review off to save AI cost (nobody read its questions); delete the secret to turn it back on
@@ -310,8 +315,9 @@ Deno.serve(async (req) => {
   if (url.searchParams.get('setup') === '1') {
     return Response.json(await which.setWebhook(`${SUPABASE_URL}/functions/v1/telegram-bot${kind === 'review' ? '' : `?bot=${kind}`}`));
   }
-  if (req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== await which.webhookSecret()) return new Response('forbidden', { status: 403 });
+  if (!simulate && req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== await which.webhookSecret()) return new Response('forbidden', { status: 403 });
   const update = await req.json().catch(() => null);
+  if (simulate && !(await isTester(update))) return new Response('not a tester', { status: 403 });
   if (paused && !(await isTester(update))) return new Response('paused', { status: 200 });
   // the review bot's buttons: a salesman's answers to a review (autoReview.ts)
   if (kind === 'review' && update?.callback_query) {

@@ -186,7 +186,7 @@ export async function handleAmendButton(cb: Msg) {
 // Not that one: all that school's orders as the salesman dashboard shows them, he picks the number
 async function showSchoolOrders(s: Session, salesmanId: string, t: ReturnType<typeof tr>) {
   const { data: shown } = await db.from('orders').select('sekolah').eq('id', s.order_id).maybeSingle();
-  const { data, error } = await db.from('orders').select(ORDER_FIELDS).eq('salesman_id', salesmanId).eq('sekolah', shown?.sekolah ?? '')
+  const { data, error } = await db.from('orders').select(ORDER_FIELDS).eq('salesman_id', salesmanId).eq('sekolah', shown?.sekolah ?? '').is('cancelled_at', null)
     .order('created_at', { ascending: false }).limit(PICK_MAX + 1);
   if (error) throw error;
   const others = [...new Set([...(data || []).map((o) => o.id), ...s.candidates])].slice(0, PICK_MAX);

@@ -5,6 +5,12 @@ export const MAX_FILE_BYTES = 20 * 1024 * 1024; // the Bot API won't hand over b
 const MAX_MESSAGE_CHARS = 4000;                 // Telegram's limit is 4096
 const MEMBER_STATUSES = ['creator', 'administrator', 'member', 'restricted'];
 
+// ?job=simulate (index.ts): what the bot sends is logged too, so a simulated chat can be read back from the logs
+export const echo = { on: false };
+const logSent = (chatId: unknown, text: string, buttons: [string, string][][] = []) => {
+  if (echo.on) console.log('[sent]', JSON.stringify({ chatId, text: text.slice(0, 1500), buttons: buttons.flat().map(([label, data]) => `${label} → ${data}`) }));
+};
+
 export const esc = (t: unknown) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 // `onMigrate(oldId, newId)`: a group became a supergroup (its id changed, Sean 2026-11-09: Keith's group) —
@@ -20,6 +26,7 @@ export function telegramBot(token: string, opts: { onMigrate?: (oldId: number, n
 
   async function reply(chatId: number | string, replyTo: number, html: string) {
     const text = html.length > MAX_MESSAGE_CHARS ? `${html.slice(0, MAX_MESSAGE_CHARS)}\n…` : html;
+    logSent(chatId, text);
     const res = await fetch(`${api}/sendMessage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -36,6 +43,7 @@ export function telegramBot(token: string, opts: { onMigrate?: (oldId: number, n
   // A message with buttons under it (see keyboard); returns its message_id
   async function ask(chatId: number | string, replyTo: number | null, html: string, buttons: [string, string][][] = []): Promise<number | null> {
     const text = html.length > MAX_MESSAGE_CHARS ? `${html.slice(0, MAX_MESSAGE_CHARS)}\n…` : html;
+    logSent(chatId, text, buttons);
     const send = (to: number | string) => fetch(`${api}/sendMessage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

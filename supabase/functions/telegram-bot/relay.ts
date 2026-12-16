@@ -48,7 +48,7 @@ export async function handleGroupReply(msg: Msg, aiAllowed: AiAllowed): Promise<
     const { error: e } = await db.from('bot_takeovers').upsert({ chat_id: chatId, by_name: by, at: new Date().toISOString() });
     if (e) throw e;
     await formBot.ask(chatId, null, t(`👤 ${esc(by)} from Production is answering you now.`, `👤 Production 的 ${esc(by)} 现在亲自回答你。`));
-    await say(`✋ The bot is quiet in ${esc(notice.salesman_name || 'his')} chat — his messages come here; reply to them to answer. /start (as a reply) hands it back. / bot 不再回答他，他的消息会转来这里。`);
+    await say(`✋ The bot is quiet in ${notice.salesman_name ? `${esc(notice.salesman_name)}'s` : 'his'} chat — his messages come here; reply to them to answer. /start (as a reply) hands it back. / bot 不再回答他，他的消息会转来这里。`);
     return true;
   }
   if (command === 'start') {
