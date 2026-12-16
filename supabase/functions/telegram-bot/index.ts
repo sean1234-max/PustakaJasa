@@ -271,6 +271,9 @@ async function handleAssistant(msg: Msg) {
 const JOB_KEY = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}')['default'] ?? '';
 
 Deno.serve(async (req) => {
+  // Sean 2026-12-16: every bot paused (messages are dropped, 200 so Telegram doesn't resend);
+  // delete the BOTS_PAUSED secret and turn the telegram-notify cron job back on to resume
+  if (Deno.env.get('BOTS_PAUSED') === '1') return new Response('paused', { status: 200 });
   const url = new URL(req.url);
   const job = url.searchParams.get('job');
   if (job === 'review' || job === 'approvals') {
