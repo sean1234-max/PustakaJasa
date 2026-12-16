@@ -32,6 +32,7 @@ import { readFile, type FileContent } from './files.ts';
 import { askedDay, orderPlaquesText, proposeChanges, type Order } from './order.ts';
 import { readChanges, compareFile } from './ai.ts';
 import { askAssistant } from './assistant.ts';
+import { runExam, DEFAULT_CASES, MAX_CASES } from './exam.ts';
 
 const CHAT_ID = Deno.env.get('TELEGRAM_CHAT_ID') ?? '';
 const SITE_URL = Deno.env.get('SITE_URL') ?? 'https://pustaka-jasa.vercel.app';
@@ -271,10 +272,16 @@ async function handleAssistant(msg: Msg) {
 const JOB_KEY = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}')['default'] ?? '';
 
 Deno.serve(async (req) => {
+  const url = new URL(req.url);
+  // ?job=exam&limit=5: the agent's exam (exam.ts) — no message sent, so it runs while the bots are paused too
+  if (url.searchParams.get('job') === 'exam') {
+    if (!JOB_KEY || req.headers.get('x-job-key') !== JOB_KEY) return new Response('forbidden', { status: 403 });
+    const limit = Math.min(Number(url.searchParams.get('limit')) || DEFAULT_CASES, MAX_CASES);
+    return Response.json(await runExam(db, limit));
+  }
   // Sean 2026-12-16: every bot paused (messages are dropped, 200 so Telegram doesn't resend);
   // delete the BOTS_PAUSED secret and turn the telegram-notify cron job back on to resume
   if (Deno.env.get('BOTS_PAUSED') === '1') return new Response('paused', { status: 200 });
-  const url = new URL(req.url);
   const job = url.searchParams.get('job');
   if (job === 'review' || job === 'approvals') {
     if (!JOB_KEY || req.headers.get('x-job-key') !== JOB_KEY) return new Response('forbidden', { status: 403 });

@@ -15,7 +15,7 @@
 import { DOMParser, XMLSerializer } from 'npm:@xmldom/xmldom@0.9.12';
 import { esc, MAX_FILE_BYTES } from './telegram.ts';
 import { formBot } from './formBot.ts';
-import { formOrderButtons, groupSalesman, handleOrderMessage, orderChatBusy, startFromForm } from './orderChat.ts';
+import { formOrderButtons, groupSalesman, handleOrderMessage, handleProductionReply, orderChatBusy, startFromForm } from './orderChat.ts';
 import { planBatch, waitForQuiet } from './inbox.ts';
 import * as XLSX from 'npm:xlsx@0.18.5';
 import { tr, folded, topLines, langOfProfile, langOfTelegramUser, type Lang } from './i18n.ts';
@@ -152,6 +152,8 @@ export async function handleForm(msg: Msg, aiAllowed: () => Promise<unknown>) {
     // the order chat: a list, or an answer to its question (orderChat.ts)
     if (await handleOrderMessage(msg, aiAllowed)) return;
   }
+  // Production answering a salesman's 🙋 (orderChat.ts): their reply to the bot's notice in their group
+  if (inGroup && GROUPS.includes(String(chatId)) && msg.reply_to_message && await handleProductionReply(msg, aiAllowed)) return;
   if (inGroup && !file) return; // a group's own chatter
   // the Production group is the review bot's (@PjsbReviewAgent compares files there); this bot is in it
   // only to check who may use it (Sean 2026-11-05: it filled a form for a compare request)

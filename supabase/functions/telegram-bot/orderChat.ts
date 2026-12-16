@@ -28,6 +28,7 @@ import { nextDetailStep, readFieldAnswer, summaryHtml, orderRow, showDay, type S
 import { tr, langOfProfile } from './i18n.ts';
 import { saleOption, formQty, formPreviewHtml, submitGoogleForm, formValuesText, dueDateProblem, readQty, FORM_ID, type FormValues } from './googleForm.ts';
 import { matchSchool, schoolKey, type SchoolRow } from './schoolMatch.ts';
+import { askNoticeHtml, catalogCode, learnKey, pickLearned, type LearnedRow } from './learned.ts';
 // @ts-ignore a plain JS bundle
 import { readOrderForm, buildPlakTree, isCrystalCode, isCustomPlakCode, setCustomTypoWords, flattenPlakCatalog } from './order.bundle.js';
 
@@ -299,7 +300,11 @@ async function advance(s: Row, salesman: { id: string; name: string }, aiAllowed
   if (q) {
     if (q.kind === 'plak') {
       const again = s.subs.some((x) => x.whole && norm(x.to) === norm(q.raw));
-      return ask(s, `${again ? t('⚠️ Not in the catalog either.\n', '⚠️ 这个也不在目录里。\n') : ''}${t(`Jenis Plak <b>${esc(q.raw)}</b> isn't in the catalog — type the right code (e.g. PKC 263).`, `Jenis Plak <b>${esc(q.raw)}</b> 不在目录里 — 请打正确的代码（例如 PKC 263）。`)}`, [], { kind: 'plak', raw: q.raw });
+      // a code someone gave for these words before (bot_learned): one tap (Sean, 2026-12-16)
+      const learned = again ? null : await learnedPlak(String(q.raw), s.details.sekolah);
+      return ask(s, `${again ? t('⚠️ Not in the catalog either.\n', '⚠️ 这个也不在目录里。\n') : ''}${t(`Jenis Plak <b>${esc(q.raw)}</b> isn't in the catalog — type the right code (e.g. PKC 263).`, `Jenis Plak <b>${esc(q.raw)}</b> 不在目录里 — 请打正确的代码（例如 PKC 263）。`)}${learned ? `\n${t(`Last time it was <b>${esc(learned)}</b>.`, `上次是 <b>${esc(learned)}</b>。`)}` : ''}`,
+        [...(learned ? [[btn(s, 'pl:use', `✅ ${learned}`)]] : []), [helpBtn(s, t)]],
+        { kind: 'plak', raw: q.raw, learned, text: t(`Jenis Plak "${q.raw}" isn't in the catalog — which code?`, `Jenis Plak "${q.raw}" 不在目录里 — 是哪个代码？`) });
     }
     if (q.kind === 'stock') {
       // the codes in stock as buttons; "✏️ another code" to type one (Sean, 2026-11-10)
@@ -314,7 +319,7 @@ async function advance(s: Row, salesman: { id: string; name: string }, aiAllowed
         [[btn(s, 'ty:use', `✅ ${q.suggestion}`), btn(s, 'ty:keep', t(`Keep ${q.word}`, `保留 ${q.word}`))]], { kind: 'typo', blockKey: q.blockKey, word: q.word, suggestion: q.suggestion });
     }
     if (q.kind === 'choice') {
-      return ask(s, `❓ ${esc(q.text)}`, (q.options || []).map((o) => [btn(s, `q:${o.key}`, o.label)]), { kind: 'question', id: q.id });
+      return ask(s, `❓ ${esc(q.text)}`, [...(q.options || []).map((o) => [btn(s, `q:${o.key}`, o.label)]), [helpBtn(s, t)]], { kind: 'question', id: q.id, text: q.text });
     }
     if (q.kind === 'design') {
       // the design pictures first (as the website's design cards), then one button each
@@ -322,7 +327,7 @@ async function advance(s: Row, salesman: { id: string; name: string }, aiAllowed
       await formBot.sendPhotos(s.chat_id, opts.filter((o) => o.thumb).map((o) => ({ url: medalPicture(o.thumb), caption: o.label })));
       return ask(s, `🏅 ${esc(q.text)}`, opts.map((o, i) => [btn(s, `ds:${i}`, o.label)]), { kind: 'design', id: q.id, options: opts.map((o) => o.key) });
     }
-    return ask(s, `❓ ${esc(q.text)}`, [[btn(s, 'q:ok', q.kind === 'extra' ? t('✅ Yes, engrave', '✅ 要刻') : t('✅ OK', '✅ 好')), btn(s, 'q:stop', t('✋ Stop (website)', '✋ 停（去网站做）'))]], { kind: 'question', id: q.id });
+    return ask(s, `❓ ${esc(q.text)}`, [[btn(s, 'q:ok', q.kind === 'extra' ? t('✅ Yes, engrave', '✅ 要刻') : t('✅ OK', '✅ 好')), btn(s, 'q:stop', t('✋ Stop (website)', '✋ 停（去网站做）'))], [helpBtn(s, t)]], { kind: 'question', id: q.id, text: q.text });
   }
   if (read.problems.length) {
     await save(s, { excel: null });
@@ -418,6 +423,90 @@ async function rememberAlias(typed: string, profileId: string, by: string) {
   if (!key) return;
   const { error } = await db.from('school_aliases').upsert({ alias_key: key, profile_id: profileId, created_by: by });
   if (error) console.error('school alias not saved:', error);
+}
+
+// ------------------------------------------------------------------ learning (Sean, 2026-12-16 — the permit bot's way)
+// A code someone gave for a Jenis Plak the catalog can't place is offered next time (bot_learned, 0136); a
+// salesman who doesn't know asks Production (🙋), and their reply to the bot's notice in their group comes back
+// to him and is remembered.
+const helpBtn = (s: Row, t: ReturnType<typeof tr>) => btn(s, 'help', t('🙋 Ask Production', '🙋 问 Production'));
+
+async function catalogCodes() {
+  return (flattenPlakCatalog(await plakCatalog()) as { code: string }[]).map((x) => x.code);
+}
+
+async function learn(kind: 'plak' | 'question', question: string, answer: string, sekolah: string | null | undefined, by: string, fromProduction: boolean) {
+  const { error } = await db.from('bot_learned').insert({ kind, question: learnKey(question), answer, sekolah: sekolah || null, answered_by: by, from_production: fromProduction });
+  if (error) console.error('bot_learned not saved:', error.message);
+}
+
+// The code to offer for these words, or null
+async function learnedPlak(raw: string, sekolah: string | null | undefined) {
+  const { data, error } = await db.from('bot_learned').select('id, question, answer, sekolah, from_production')
+    .eq('kind', 'plak').eq('question', learnKey(raw)).order('id', { ascending: false }).limit(50);
+  if (error) { console.error('bot_learned lookup failed:', error.message); return null; }
+  return pickLearned((data || []) as LearnedRow[], sekolah, await catalogCodes())?.answer ?? null;
+}
+
+// A code for a Jenis Plak the catalog can't place goes into the order (the whole cell, as before); one the catalog
+// sells is remembered. `remember` false: the remembered one was taken again.
+async function answerPlak(s: Row, raw: string, typed: string, by: string, fromProduction: boolean, remember = true) {
+  const code = catalogCode(typed, await catalogCodes());
+  await save(s, { subs: [...s.subs.filter((x) => !(x.whole && norm(x.from) === norm(raw))), { from: raw, to: code ?? typed.toUpperCase(), whole: true }], pending: null });
+  if (code && remember) await learn('plak', raw, code, s.details.sekolah, by, fromProduction);
+}
+
+// 🙋 under a question: the bot's notice in the Production group; a reply to it is the answer (handleProductionReply)
+async function askProduction(s: Row, salesman: { id: string; name: string }) {
+  const t = await T(s);
+  const p = s.pending!;
+  const group = PRODUCTION_GROUPS[0];
+  if (!group) return formBot.ask(s.chat_id, p.messageId ?? null, t('No Production group is set up — please call Production.', '没有设定 Production 群 — 请直接打给 Production。'));
+  // a Jenis Plak's question is kept as its words (the key it is learned under); others as asked
+  const question = p.kind === 'plak' ? String(p.raw) : String(p.text || '');
+  const { data: open } = await db.from('bot_asks').select('id').eq('session_id', s.id).eq('question', question).is('answered_at', null).limit(1);
+  if (open?.length) return formBot.ask(s.chat_id, p.messageId ?? null, t('Already asked — waiting for Production.', '已经问了 — 在等 Production 回答。'));
+  const noticeId = await formBot.ask(group, null, askNoticeHtml({ salesman: salesman.name, sekolah: s.details.sekolah || '', question: String(p.text || question) }));
+  if (!noticeId) throw new Error('the notice to the Production group was not sent');
+  const { error } = await db.from('bot_asks').insert({ session_id: s.id, notice_chat_id: Number(group), notice_message_id: noticeId, kind: p.kind, question });
+  if (error) throw error;
+  return formBot.ask(s.chat_id, p.messageId ?? null, t('🙋 Asked Production — I\'ll pass their answer on. You can still answer yourself.', '🙋 已问 Production — 他们回答后我会转给你。你也可以自己回答。'));
+}
+
+/** Production's reply (in their group) to the bot's 🙋 notice: to the salesman, remembered, and — a Jenis Plak
+ *  the chat is still waiting for — put into the order. false: not a reply to a notice. */
+export async function handleProductionReply(msg: Msg, aiAllowed: AiAllowed): Promise<boolean> {
+  const to = msg.reply_to_message;
+  const answer = String(msg.text ?? '').trim();
+  if (!to || !answer) return false;
+  const { data: q, error } = await db.from('bot_asks').select('*').eq('notice_chat_id', msg.chat.id).eq('notice_message_id', to.message_id).maybeSingle();
+  if (error) throw error;
+  if (!q) return false;
+  const say = (html: string) => formBot.reply(msg.chat.id, msg.message_id, html);
+  if (q.answered_at) { await say(`Already answered by ${esc(q.answered_by)}: <b>${esc(q.answer)}</b> / 已经回答过了`); return true; }
+  const by = [msg.from?.first_name, msg.from?.last_name].filter(Boolean).join(' ') || msg.from?.username || 'Production';
+  const code = q.kind === 'plak' ? catalogCode(answer, await catalogCodes()) : null;
+  if (q.kind === 'plak' && !code) { await say(`❌ <b>${esc(answer)}</b> isn't in the catalog — reply again with the code as on the website. / 目录里没有 — 请照网站的写法再回复一次。`); return true; }
+  // two people answering at once: the first one counts
+  const { data: took } = await db.from('bot_asks').update({ answer, answered_by: by, answered_at: new Date().toISOString() }).eq('id', q.id).is('answered_at', null).select('id');
+  if (!took?.length) return true;
+  const { data } = await db.from('bot_order_sessions').select('*').eq('id', q.session_id).maybeSingle();
+  const s = data as Row | null;
+  const salesman = await salesmanById(s?.profile_id);
+  if (!s || !salesman) { await say('That order chat is gone. / 那张单的对话已经没有了。'); return true; }
+  const p: Record<string, any> = s.pending ?? {};
+  const waiting = s.state === 'open' && p?.kind === q.kind && (q.kind === 'plak' ? norm(p.raw) === norm(q.question) : String(p.text || '') === q.question);
+  const t = await T(s);
+  await formBot.ask(s.chat_id, p.messageId ?? null, `🙋 Production (${esc(by)}): <b>${esc(code ?? answer)}</b>${waiting && q.kind !== 'plak' ? `\n${t('Tap the answer above.', '请按上面的答案。')}` : ''}`);
+  if (q.kind === 'plak' && waiting) {
+    if (p.messageId) await formBot.dropButtons(s.chat_id, p.messageId);
+    await answerPlak(s, p.raw, code!, by, true);
+    await advance(s, salesman, aiAllowed);
+  } else {
+    await learn(q.kind === 'plak' ? 'plak' : 'question', q.question, code ?? answer, s.details.sekolah, by, true);
+  }
+  await say(`✅ ${waiting ? 'Sent to' : 'Remembered; told'} ${esc(salesman.name)} / ${waiting ? '已转给' : '已记住，也告诉了'} ${esc(salesman.name)}`);
+  return true;
 }
 
 // The school the salesman typed (schoolMatch.ts): the same name, a short form picked before, a name containing
@@ -653,7 +742,7 @@ export async function handleOrderMessage(msg: Msg, aiAllowed: AiAllowed): Promis
     return true;
   }
   if (p.kind === 'plak') {
-    await save(s, { subs: [...s.subs.filter((x) => !(x.whole && norm(x.from) === norm(p.raw))), { from: p.raw, to: typed.toUpperCase(), whole: true }], pending: null });
+    await answerPlak(s, p.raw, typed, salesman.name, false);
     await advance(s, salesman, aiAllowed);
     return true;
   }
@@ -692,6 +781,8 @@ export async function handleOrderButton(cb: Msg, aiAllowed: AiAllowed) {
     const id = await formBot.ask(s.chat_id, msgId, listPromptHtml(await langOfProfile(db, s.profile_id), s.pending.known || {}));
     return save(s, { pending: { ...s.pending, messageId: id } });
   }
+  // 🙋 Ask Production: the question stays open (buttons kept), Production's reply comes back here
+  if (m[2] === 'help') return askProduction(s, salesman);
   await formBot.dropButtons(s.chat_id, msgId);
   const a = m[2];
   const p = s.pending;
@@ -701,7 +792,8 @@ export async function handleOrderButton(cb: Msg, aiAllowed: AiAllowed) {
     return formBot.ask(s.chat_id, msgId, t('✖ Cancelled — nothing submitted.', '✖ 已取消 — 没有 submit。'));
   }
   if (a === 'submit' && p.kind === 'confirm') return submit(s, salesman, aiAllowed);
-  if (a === 'urg:yes' && p.kind === 'urgent') await save(s, { answers: { ...s.answers, _urgentOk: s.details.shipmentDate }, pending: null });
+  if (a === 'pl:use' && p.kind === 'plak' && p.learned) await answerPlak(s, p.raw, p.learned, salesman.name, false, false);
+  else if (a === 'urg:yes' && p.kind === 'urgent') await save(s, { answers: { ...s.answers, _urgentOk: s.details.shipmentDate }, pending: null });
   else if (a === 'urg:change' && p.kind === 'urgent') {
     await save(s, { details: { ...s.details, shipmentDate: '' }, pending: null });
     return ask(s, t(...FIELD_Q.shipmentDate), [], { kind: 'field', field: 'shipmentDate' });

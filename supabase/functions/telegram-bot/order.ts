@@ -11,20 +11,29 @@ const CLOSED = ['Cancelled', 'Completed'];
 
 type Item = Record<string, unknown> & { categoryKey: string; categoryLabel?: string; jenisPlak?: string; qty?: number };
 
+// Each plaque the items make (one per CSV row): sheet, Jenis Plak, the TAJUK and the other engraved lines —
+// "[red] " marks the red line. What a file is compared with (orderPlaquesText) and a reading graded on (exam.ts).
+export function orderPlaques(items: Item[]) {
+  return (items || []).flatMap((item) => {
+    const sheet = item.categoryLabel || resolveCategory(item.categoryKey)?.label || item.categoryKey;
+    return buildCsvRows({ items: [item] }, null, [item]).rows.map((r: unknown[]) => {
+      const black = r[col('position_black')] === '1';
+      const clean = (v: unknown) => String(v || '').replace(/\s+/g, ' ').trim();
+      const lines = [black ? '' : `[red] ${clean(r[col('position')])}`, black ? r[col('position')] : '', r[col('event_line_1')], r[col('event_line_2')]]
+        .map(clean).filter((v: string) => v && v !== '[red]');
+      return { sheet: String(sheet), jenisPlak: String(item.jenisPlak), header: clean(r[col('event_header')]), lines };
+    });
+  });
+}
+
 // Each distinct plaque once, per sheet and Jenis Plak, with how many — what the model compares
 export function orderPlaquesText(items: Item[]) {
   const lines = new Map<string, number>();
   const totals = new Map<string, number>();
-  for (const item of items || []) {
-    const sheet = item.categoryLabel || resolveCategory(item.categoryKey)?.label || item.categoryKey;
-    totals.set(String(item.jenisPlak), (totals.get(String(item.jenisPlak)) || 0) + (Number(item.qty) || 0));
-    for (const r of buildCsvRows({ items: [item] }, null, [item]).rows) {
-      const black = r[col('position_black')] === '1';
-      const words = [r[col('event_header')], black ? '' : `[red] ${r[col('position')]}`, black ? r[col('position')] : '', r[col('event_line_1')], r[col('event_line_2')]]
-        .map((v: unknown) => String(v || '').replace(/\s+/g, ' ').trim()).filter((v: string) => v && v !== '[red]');
-      const key = `${sheet} | ${item.jenisPlak} | ${words.join(' / ')}`;
-      lines.set(key, (lines.get(key) || 0) + 1);
-    }
+  for (const item of items || []) totals.set(String(item.jenisPlak), (totals.get(String(item.jenisPlak)) || 0) + (Number(item.qty) || 0));
+  for (const p of orderPlaques(items)) {
+    const key = `${p.sheet} | ${p.jenisPlak} | ${[p.header, ...p.lines].filter(Boolean).join(' / ')}`;
+    lines.set(key, (lines.get(key) || 0) + 1);
   }
   return [
     'Totals per Jenis Plak:', ...[...totals].map(([code, n]) => `- ${code}: ${n}`),
